@@ -50,6 +50,7 @@ enum
 	lwasm_insn_is6309conv	= 1 << 9,	/* insn is 6309 convenience only */
 	lwasm_insn_isemuext		= 1 << 10,	/* insn is an emulator extension */
 	lwasm_insn_org                  = 1 << 11,      /* insn sets assembly address */
+	lwasm_insn_isasm09		= 1 << 12,	/* insn is a Motorola ASM09 extension */
 	lwasm_insn_normal		= 0
 };
 
@@ -59,5 +60,8 @@ enum
 #define EMITFUNC(fn)	void (fn)(asmstate_t *as, line_t *l)
 
 extern instab_t instab[];
+
+/* inherent instruction parser - used by listing to detect no-operand insns */
+PARSEFUNC(insn_parse_inh);
 
 #endif //__instab_h_seen__

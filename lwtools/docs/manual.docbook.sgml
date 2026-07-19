@@ -2073,6 +2073,43 @@ inserted RTS (39).
 </varlistentry>
 
 <varlistentry>
+<term>asm09</term>
+<listitem>
+<para>
+
+This pragma enables a small set of Motorola ASM09 compatibility features
+that are off by default.  It was added to allow direct assembly of vintage
+Motorola sources (notably the MC6839 floating-point ROM) without modifying
+them.
+</para>
+<para>
+
+When asm09 is in effect:
+</para>
+<itemizedlist>
+<listitem><para>The string-comparison conditionals <literal>IFC</literal> and
+<literal>IFNC</literal> are recognised. <literal>IFC s1,s2</literal>
+assembles the following block if the two comma-separated strings are equal;
+<literal>IFNC</literal> assembles if they differ.</para></listitem>
+<listitem><para>The <literal>EXIT</literal> and <literal>EXITM</literal>
+directives terminate the current macro expansion early; any remaining lines
+of the macro body are skipped.</para></listitem>
+<listitem><para>Macro argument parsing treats commas inside matched
+parentheses as part of a single argument, and strips one layer of outer
+parentheses after parsing.  This allows indexed addressing modes such as
+<literal>(FRACT,X)</literal> to be passed to a macro as one argument.</para></listitem>
+</itemizedlist>
+<para>
+
+With the pragma off (the default), <literal>IFC</literal>,
+<literal>IFNC</literal>, <literal>EXIT</literal> and <literal>EXITM</literal>
+are not recognised as directives, and macro arguments split on every comma
+regardless of parentheses.
+</para>
+</listitem>
+</varlistentry>
+
+<varlistentry>
 <term>m80ext</term>
 <listitem>
 <para>
@@ -2678,7 +2715,7 @@ attributes, the module revision number, the data size (bss), and the
 execution offset.  These are all either calculated or default to reasonable
 values.</para>
 
-<para>The data size is calcuated as the sum of all sections named "bss" or
+<para>The data size is calculated as the sum of all sections named "bss" or
 ".bss" in all object files that are linked together.</para>
 
 <para>The execution offset is calculated from the address of the special

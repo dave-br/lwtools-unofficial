@@ -217,14 +217,36 @@ lw_expr_t lw_expr_build_aux(int exprtype, va_list args)
 			te2 = va_arg(args, lw_expr_t);
 		else
 			te2 = NULL;
-		
-		r -> type = lw_expr_type_oper;
-		r -> value = t;
-		lw_expr_add_operand(r, te1);
-		if (te2)
-			lw_expr_add_operand(r, te2);
+
+		if (t == lw_expr_oper_bytepaste)
+		{
+			// byte paste is literally this:
+			// (((te1 & 0xff) * 256) + (te2 & 0xff))
+			// so that is what will be generated
+			r = lw_expr_build(lw_expr_type_oper, lw_expr_oper_plus,
+				lw_expr_build(lw_expr_type_oper, lw_expr_oper_times,
+					lw_expr_build(lw_expr_type_oper, lw_expr_oper_bwand,
+						te1,
+						lw_expr_build(lw_expr_type_int, 0xff)
+					),
+					lw_expr_build(lw_expr_type_int, 0x100)
+				),
+				lw_expr_build(lw_expr_type_oper, lw_expr_oper_bwand,
+					te2,
+					lw_expr_build(lw_expr_type_int, 0xff)
+				)
+			);
+		}
+		else
+		{
+			r -> type = lw_expr_type_oper;
+			r -> value = t;
+			lw_expr_add_operand(r, te1);
+			if (te2)
+				lw_expr_add_operand(r, te2);
+		}
 		break;
-	
+
 	default:
 		lw_error("Invalid expression type specified to lw_expr_build");
 	}
@@ -316,7 +338,15 @@ void lw_expr_print_aux(lw_expr_t E, char **obuf, int *buflen, int *bufloc)
 		case lw_expr_oper_bwxor:
 			strcat(buf, "BWXOR ");
 			break;
-			
+
+		case lw_expr_oper_lshift:
+			strcat(buf, "<< ");
+			break;
+
+		case lw_expr_oper_rshift:
+			strcat(buf, ">> ");
+			break;
+
 		case lw_expr_oper_and:
 			strcat(buf, "AND ");
 			break;
@@ -822,6 +852,14 @@ again:
 			tr = E -> operands -> p -> value ^ E -> operands -> next -> p -> value;
 			break;
 
+		case lw_expr_oper_lshift:
+			tr = E -> operands -> p -> value << E -> operands -> next -> p -> value;
+			break;
+
+		case lw_expr_oper_rshift:
+			tr = E -> operands -> p -> value >> E -> operands -> next -> p -> value;
+			break;
+
 		case lw_expr_oper_and:
 			tr = E -> operands -> p -> value && E -> operands -> next -> p -> value;
 			break;
@@ -1267,8 +1305,12 @@ eval_next:
 		return term2;
 	}
 	
-	// unary ^ or ~ (complement, prec 200)
-	if (**p == '^' || **p == '~')
+	// unary ^, ~, or ! (complement, prec 200). The TSC 6809 assembler uses
+	// `!` as the bitwise-complement prefix (e.g. `&!511` to align). lwasm's
+	// binary `!` (a synonym for OR) is only matched in infix position, so the
+	// two uses don't conflict -- exactly as `^` is both unary complement and
+	// binary XOR. Guard `!=` so the not-equal operator is never mis-consumed.
+	if (**p == '^' || **p == '~' || (**p == '!' && (*p)[1] != '='))
 	{
 		(*p)++;
 		term = lw_expr_parse_expr(p, priv, 200);
@@ -1303,21 +1345,31 @@ lw_expr_t lw_expr_parse_expr(char **p, void *priv, int prec)
 		{ lw_expr_oper_mod, "%", 150 },
 		{ lw_expr_oper_intdiv, "\\", 150 },
 		
-		{ lw_expr_oper_and, "&&", 25 },
+		{ lw_expr_oper_and, "&&", 26 }, // and higher than or due to and behaving like multiplication and or addition
 		{ lw_expr_oper_or, "||", 25 },
 		
-		{ lw_expr_oper_bwand, "&", 50 },
+		{ lw_expr_oper_bwand, "&", 51 }, // and higher than or due to above note
 		{ lw_expr_oper_bwor, "|", 50 },
 		{ lw_expr_oper_bwor, "!", 50 },
 		{ lw_expr_oper_bwxor, "^", 50 },
-		
-		{ lw_expr_oper_eq, "==", 55 },
-		{ lw_expr_oper_ne, "!=", 55 },
-		{ lw_expr_oper_ne, "<>", 55 },
-		{ lw_expr_oper_lt, "<", 60 },
-		{ lw_expr_oper_le, "<=", 60 },
-		{ lw_expr_oper_gt, ">", 60 },
-		{ lw_expr_oper_ge, ">=", 60 },
+
+		{ lw_expr_oper_bytepaste, "::", 45 },
+
+		/* Bit-shift operators (TSC-assembler compatibility).
+		   Must precede the single-char `<` and `>` entries below so the
+		   tokeniser matches the two-char form first. Precedence 150
+		   matches multiply/divide -- TSC and most assemblers treat shifts
+		   as same-tier as multiplication. */
+		{ lw_expr_oper_lshift, "<<", 150 },
+		{ lw_expr_oper_rshift, ">>", 150 },
+
+		{ lw_expr_oper_eq, "==", 30 },
+		{ lw_expr_oper_ne, "!=", 30 },
+		{ lw_expr_oper_ne, "<>", 30 },
+		{ lw_expr_oper_lt, "<", 30 },
+		{ lw_expr_oper_le, "<=", 30 },
+		{ lw_expr_oper_gt, ">", 30 },
+		{ lw_expr_oper_ge, ">=", 30 },
 		
 		{ lw_expr_oper_none, "", 0 }
 	};

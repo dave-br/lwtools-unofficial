@@ -264,6 +264,18 @@ PARSEFUNC(pseudo_parse_ifstr);
 #define pseudo_resolve_ifstr NULL
 #define pseudo_emit_ifstr NULL
 
+PARSEFUNC(pseudo_parse_ifc);
+#define pseudo_resolve_ifc NULL
+#define pseudo_emit_ifc NULL
+
+PARSEFUNC(pseudo_parse_ifnc);
+#define pseudo_resolve_ifnc NULL
+#define pseudo_emit_ifnc NULL
+
+PARSEFUNC(pseudo_parse_exit);
+#define pseudo_resolve_exit NULL
+#define pseudo_emit_exit NULL
+
 PARSEFUNC(pseudo_parse_endc);
 #define pseudo_resolve_endc NULL
 #define pseudo_emit_endc NULL
@@ -368,6 +380,7 @@ EMITFUNC(insn_emit_conv);
 instab_t instab[] =
 {
 	// 6809 convenience instructions
+	{ "asld",		{	0x5849,	-1,		-1,		 4 },	insn_parse_conv,		insn_resolve_conv,				insn_emit_conv,				lwasm_insn_is6809conv },
 	{ "asrd",		{	0x4756,	-1,		-1,		 4 },	insn_parse_conv,		insn_resolve_conv,				insn_emit_conv,				lwasm_insn_is6809conv },
 	{ "clrd",		{	0x4f5f,	-1,		-1,		 4 },	insn_parse_conv,		insn_resolve_conv,				insn_emit_conv,				lwasm_insn_is6809conv },
 	{ "comd",		{	0x4353,	-1,		-1,		 4 },	insn_parse_conv,		insn_resolve_conv,				insn_emit_conv,				lwasm_insn_is6809conv },
@@ -694,6 +707,7 @@ instab_t instab[] =
 	{ "includestr", {   -1,     -1,     -1,     -1},    pseudo_parse_includestr,pseudo_resolve_includestr,      pseudo_emit_includestr,     lwasm_insn_normal},
 	{ "include",	{	-1, 	-1, 	-1, 	-1 },	pseudo_parse_include,	pseudo_resolve_include,			pseudo_emit_include,		lwasm_insn_normal},
 	{ "incl",		{	-1, 	-1, 	-1, 	-1 },	pseudo_parse_include,	pseudo_resolve_include,			pseudo_emit_include,		lwasm_insn_normal},
+	{ "lib",		{	-1, 	-1, 	-1, 	-1 },	pseudo_parse_include,	pseudo_resolve_include,			pseudo_emit_include,		lwasm_insn_normal},
 	{ "use",		{	-1, 	-1, 	-1, 	-1 },	pseudo_parse_include,	pseudo_resolve_include,			pseudo_emit_include,		lwasm_insn_normal},
 	
 	{ "align", 		{	-1, 	-1, 	-1, 	-1 },	pseudo_parse_align,		pseudo_resolve_align,			pseudo_emit_align,			lwasm_insn_normal},
@@ -724,6 +738,11 @@ instab_t instab[] =
 
 	// string operations, mostly useful in macros
 	{ "ifstr",		{	-1,		-1,		-1,		-1},	pseudo_parse_ifstr,		pseudo_resolve_ifstr,			pseudo_emit_ifstr,			lwasm_insn_cond},
+	{ "ifc",		{	-1,		-1,		-1,		-1},	pseudo_parse_ifc,		pseudo_resolve_ifc,				pseudo_emit_ifc,			lwasm_insn_cond | lwasm_insn_isasm09},
+	{ "ifnc",		{	-1,		-1,		-1,		-1},	pseudo_parse_ifnc,		pseudo_resolve_ifnc,			pseudo_emit_ifnc,			lwasm_insn_cond | lwasm_insn_isasm09},
+
+	{ "exitm",		{	-1,		-1,		-1,		-1},	pseudo_parse_exit,		pseudo_resolve_exit,			pseudo_emit_exit,			lwasm_insn_cond | lwasm_insn_isasm09},
+	{ "exit",		{	-1,		-1,		-1,		-1},	pseudo_parse_exit,		pseudo_resolve_exit,			pseudo_emit_exit,			lwasm_insn_cond | lwasm_insn_isasm09},
 
 	{ "macro",		{	-1, 	-1, 	-1, 	-1}, 	pseudo_parse_macro,		pseudo_resolve_macro,			pseudo_emit_macro,			lwasm_insn_cond | lwasm_insn_setsym},
 	{ "macr",		{	-1, 	-1, 	-1, 	-1}, 	pseudo_parse_macro,		pseudo_resolve_macro,			pseudo_emit_macro,			lwasm_insn_cond | lwasm_insn_setsym},

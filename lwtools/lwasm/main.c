@@ -44,7 +44,7 @@ static struct lw_cmdline_options options[] =
 {
 	{ "output",		'o',	"FILE",		0,							"Output to FILE"},
 	{ "debug",		'd',	"LEVEL",	lw_cmdline_opt_optional,	"Set debug mode"},
-	{ "format",		'f',	"TYPE",		0,							"Select output format: decb, basic, raw, obj, os9, ihex, srec, dragon, abs"},
+	{ "format",		'f',	"TYPE",		0,							"Select output format: decb, basic, raw, obj, flex, os9, ihex, srec, dragon, abs"},
 	{ "list",		'l',	"FILE",		lw_cmdline_opt_optional,	"Generate list [to FILE]"},
 	{ "list-nofiles", 0x104, 0,			0,							"Omit file names in list output"},
 	{ "symbols",	's',	0,			lw_cmdline_opt_optional,	"Generate symbol list in listing, no effect without --list"},
@@ -52,8 +52,10 @@ static struct lw_cmdline_options options[] =
 	{ "symbol-dump", 0x106, "FILE",		lw_cmdline_opt_optional,	"Dump global symbol table in assembly format" },
 	{ "MAME-dbg-info", 'i', 0,			lw_cmdline_opt_optional,	"Generate debugging information for use in MAME"},
 	{ "tabs",		't',	"WIDTH",	0,							"Set tab spacing in listing (0=don't expand tabs)" },
+	{ "listcol",	0x10A,	"L,M,O,C",	0,							"Set listing columns: label, mnemonic, operand, comment (e.g. 0,8,16,32)" },
 	{ "map",		'm',	"FILE",		lw_cmdline_opt_optional,	"Generate map [to FILE]"},
 	{ "decb",		'b',	0,			0,							"Generate DECB .bin format output, equivalent of --format=decb"},
+	{ "flex",		'F',	0,			0,							"Generate TSC Flex format output, equivalent of --format=flex"},
 	{ "dragon",     0x107,  0,          0,                          "Generate a Dragon DOS binary format, equivalent of --format=dragon"},
 	{ "abs",        0x108,  0,          0,                          "Generate absolute binary format, equivalent of --format=abs"},
 	{ "raw",		'r',	0,			0,							"Generate raw binary format output, equivalent of --format=raw"},
@@ -70,6 +72,7 @@ static struct lw_cmdline_options options[] =
 	{ "6800compat",	0x200,	0,			0,							"Enable 6800 compatibility instructions, equivalent to --pragma=6800compat" },
 	{ "no-output",  0x105,  0,          0,                          "Inhibit creation of output file" },
 	{ "no-warn",    0x109,  "FLAG",     0,                          "Suppress warnings of the specified type" },
+	{ "error-format", 0x10b, "STYLE",   0,                          "Error output style: lwasm (default), gcc, vs" },
 	{ 0 }
 };
 
@@ -146,6 +149,13 @@ static int parse_opts(int key, char *arg, void *state)
 			as -> tabwidth = atoi(arg);
 		break;
 
+	case 0x10A:
+		if (arg)
+			sscanf(arg, "%d,%d,%d,%d",
+				&as -> listcol[0], &as -> listcol[1],
+				&as -> listcol[2], &as -> listcol[3]);
+		break;
+
 	case 'l':
 		if (as -> list_file)
 			lw_free(as -> list_file);
@@ -176,6 +186,20 @@ static int parse_opts(int key, char *arg, void *state)
 
 	case 0x104:
 		as -> listnofile = 1;
+		break;
+
+	case 0x10b:
+		if (!strcmp(arg, "lwasm"))
+			as -> error_format = ERROR_FORMAT_LWASM;
+		else if (!strcmp(arg, "gcc"))
+			as -> error_format = ERROR_FORMAT_GCC;
+		else if (!strcmp(arg, "vs"))
+			as -> error_format = ERROR_FORMAT_VS;
+		else
+		{
+			fprintf(stderr, "Invalid error format: %s (want lwasm, gcc, or vs)\n", arg);
+			exit(1);
+		}
 		break;
 
 	case 'b':
@@ -231,6 +255,8 @@ static int parse_opts(int key, char *arg, void *state)
 			as -> output_format = OUTPUT_DRAGON;
 		else if (!strcasecmp(arg, "abs"))
 			as -> output_format = OUTPUT_ABS;
+		else if (!strcasecmp(arg, "flex"))
+			as -> output_format = OUTPUT_FLEX;
 		else if (!strcasecmp(arg, "os9"))
 		{
 			as -> pragmas |= PRAGMA_DOLLARNOTLOCAL;

@@ -61,6 +61,7 @@ enum lwasm_output_e
 	OUTPUT_RAW,			// raw sequence of bytes
 	OUTPUT_OBJ,			// proprietary object file format
 	OUTPUT_RAWREL,		// raw bytes where ORG causes a SEEK in the file
+	OUTPUT_FLEX,			// FLEX loadable binary file format
 	OUTPUT_OS9,			// os9 module target
 	OUTPUT_SREC,		// motorola SREC format
 	OUTPUT_IHEX,		// intel hex format
@@ -118,6 +119,7 @@ enum lwasm_pragmas_e
 	PRAGMA_NOOUTPUT             = 1 << 27,  // disable object code output
 	PRAGMA_NOEXPANDCOND         = 1 << 28,  // hide conditionals and skipped output in listings
 	PRAGMA_NOLISTCODE           = 1 << 29,  // hide line in listing even if it generates code
+	PRAGMA_ASM09				= 1 << 30,	// enable Motorola ASM09 compatibility (IFC/IFNC, EXIT/EXITM, paren-grouped macro args)
 	PRAGMA_CLEARBIT				= 1 << 31	// reserved to indicate negated pragma flag status
 };
 
@@ -309,6 +311,7 @@ struct line_s
 	int lint;							// pass forward integer
 	int lint2;							// another pass forward integer
 	int conditional_return;				// for ?RTS handling (1 if RTS follows)
+	int hasoperand;						// set during parsing if line has an operand
 	asmstate_t *as;						// assembler state data ptr
 	int pragmas;						// pragmas in effect for the line
 	int context;						// the symbol context number
@@ -392,9 +395,17 @@ struct structtab_s
 	line_t *definedat;					// line where structure is defined
 };
 
+enum
+{
+	ERROR_FORMAT_LWASM = 0,				// file(line) : ERROR : message (default)
+	ERROR_FORMAT_GCC,					// file:line: error: message
+	ERROR_FORMAT_VS						// file(line): error: message
+};
+
 struct asmstate_s
 {
 	int output_format;					// output format
+	int error_format;					// diagnostic format (ERROR_FORMAT_*)
 	int debug_level;					// level of debugging requested
 	FILE *debug_file;					// FILE * to output debug messages to
 	int flags;							// assembly flags
@@ -435,6 +446,7 @@ struct asmstate_s
 	char *list_file;					// name of file to list to
 	char *symbol_dump_file;				// name of file to dump symbol table to
 	int tabwidth;						// tab width in list file
+	int listcol[4];						// column-formatted listing: label, mnemonic, operand, comment (0=off)
 	char *map_file;						// name of map file
 	char *output_file;					// output file name	
 	lw_stringlist_t input_files;		// files to assemble
