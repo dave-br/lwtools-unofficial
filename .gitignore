@@ -56,7 +56,6 @@ lwar
 lwcc-cpp
 lwlink
 lwobjdump
-lwtools/.hg/*
 lwtools/.vscode/*
 
 #Exceptions
