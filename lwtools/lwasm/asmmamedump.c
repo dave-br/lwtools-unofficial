@@ -17,7 +17,7 @@
 // realpath is POSIX-only, _fullpath works on Windows.
 // TODO: What about mac?
 #ifdef WIN32
-    #define realpath(N,R) _fullpath((R),(N),PATH_MAX)
+	#define realpath(N,R) _fullpath((R),(N),PATH_MAX)
 #endif
 
 typedef struct
@@ -247,11 +247,11 @@ void do_mame_dump(asmstate_t *as)
 		}
 
 		as -> exportcheck = 1;
-		te = lw_expr_copy(cl -> addr);
+		te = lw_expr_copy(cl -> phase ? cl -> phase : cl -> addr);
 		lwasm_reduce_expr(as, te);
 		as -> exportcheck = 0;
 		unsigned short addr = (unsigned short) (lw_expr_intval(te) & 0xffff);
-		unsigned short file_idx = fpm_file_to_index(mdi_cur -> filemap, cl->file_path);
+		unsigned short file_idx = fpm_file_to_index(mdi_cur -> filemap, cl -> file_path);
 		if (file_idx == (unsigned short) -1)
 		{
 			// Error already reported from fpm_file_to_index
