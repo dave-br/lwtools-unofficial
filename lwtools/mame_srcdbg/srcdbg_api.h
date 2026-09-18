@@ -74,21 +74,19 @@ extern "C" {
 #endif
 
 /* For tools targeting 6809, these values are for the reg parameter to
-   mame_srcdbg_simp_add_local_relative_symbol() */
-
-#define MAME_SRCDBG_REGISTER_6809_PC    -1
-#define MAME_SRCDBG_REGISTER_6809_SP    0
-#define MAME_SRCDBG_REGISTER_6809_CC    1
-#define MAME_SRCDBG_REGISTER_6809_A     2
-#define MAME_SRCDBG_REGISTER_6809_B     3
-#define MAME_SRCDBG_REGISTER_6809_D     4
-#define MAME_SRCDBG_REGISTER_6809_U     5
-#define MAME_SRCDBG_REGISTER_6809_X     6
-#define MAME_SRCDBG_REGISTER_6809_Y     7
-#define MAME_SRCDBG_REGISTER_6809_DP    8
-// TODO: MAME symbol evaluation assumes these values match those of each
-// enum under devices\cpu.  What is the best way to ensure this?  Should
-// those enums be lifted out into headers like this intended for 3rd-party tools?
+   mame_srcdbg_simp_add_local_relative_symbol().
+   Note: Where there is register overlap with existing Motorola embedded
+   processor ABIs, numbers are kept the same   */
+#define MAME_SRCDBG_REGISTER_6809_A     0
+#define MAME_SRCDBG_REGISTER_6809_B     1
+#define MAME_SRCDBG_REGISTER_6809_D     3
+#define MAME_SRCDBG_REGISTER_6809_X     7
+#define MAME_SRCDBG_REGISTER_6809_Y     8
+#define MAME_SRCDBG_REGISTER_6809_U     14
+#define MAME_SRCDBG_REGISTER_6809_SP    15
+#define MAME_SRCDBG_REGISTER_6809_PC    16
+#define MAME_SRCDBG_REGISTER_6809_CC    17
+#define MAME_SRCDBG_REGISTER_6809_DP    31
 
 
 /*********************************************************************
