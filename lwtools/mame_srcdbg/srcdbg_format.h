@@ -27,6 +27,43 @@
 
 #pragma pack(push, 1)
 
+
+/*
+    mame_debug_info_simple format is composed from structs below as follows:
+
+    mame_debug_info_simple_header   header
+    char                            source_file_paths[][]
+    srcdbg_line_mapping             line_mappings[num_line_mappings]
+    char                            symbol_names[][]
+    global_fixed_symbol_value       global_fixed_symbol_values[num_global_fixed_symbol_values]
+    local_fixed_symbol_value        local_fixed_symbol_values[]
+    local_relative_symbol_value     local_relative_symbol_values[]
+
+    Description:
+    - Each source_file_paths[i] is a null-terminated string path to a source file.  The
+      first dimension index fits into an unsigned int.
+    - line_mappings need not be in any order
+    - There may be 0, 1, or more line_mappings entries per source file / line number pair,
+      and only for line numbers corresponding to the first byte of a range of machine-language instructions.
+    - No two line_mappings entries should have intersecting address ranges.
+    - A symbol name may not appear in multiple global_fixed_symbol_values entries
+    - A symbol name may appear in at most one entry of local_fixed_symbol_values[].
+        That entry may contain any number of local_fixed_address_ranges, provided
+        they are pairwise non-overlapping.
+    - A symbol name may appear in at most one entry of local_relative_symbol_values[].
+        That entry may contain any number of local_relative_eval_rules, provided
+        they are pairwise non-overlapping.
+    - A symbol name may appear in both a local_fixed_symbol_values[] entry and a
+        local_relative_symbol_values[] entry, so long as none of the local_fixed_address_ranges
+        from the former and local_relative_eval_rules from the latter overlap.
+    - Within the constraints of the above, a given symbol name may simultaneously appear in the
+        global_fixed_symbol_values[] list, the local_fixed_symbol_values[] list,
+        and the local_relative_symbol_values[] list
+    - There is no compiler padding in these structures
+    - All integers use little-endian encoding.  Shorts are 16-bits and ints are 32-bits.
+*/
+
+
 /* All mame debug info headers start with this */
 typedef struct
 {
@@ -115,20 +152,38 @@ typedef struct
 } global_fixed_symbol_value;
 
 
-/* Value of a local fixed symbol */
+/* A local fixed symbol consists of multiple address ranges, with each range
+ * corresponding to a (potentially distinct) value.  For example, multiple
+ * C "static" variables, in different scopes, with the same name, would
+ * be considered the "same" local fixed symbol, though each variable would
+ * have its own value (i.e., address).
+ */
+
+/* One address range (scope) of a local fixed symbol */
+typedef struct
+{
+	/* Address range that defines this scope */
+	address_range range;
+
+	/* Fixed value of symbol, such as its address, applicable to this scope */
+	int symbol_value;
+
+	/* Bitmask of flags to customize symbol behavior.  See list
+	   of MAME_SRCDBG_SYMFLAG_* values from srcdbg_api.h */
+	unsigned int symbol_flags;
+} local_fixed_address_range;
+
+/* Values for a single local fixed symbol */
 typedef struct
 {
 	/* 0-based index of symbol (from symbol_names) */
 	unsigned int symbol_name_index;
 
-	/* Fixed value of symbol, such as its address */
-	int symbol_value;
-
 	/* Number of address ranges, or scopes, for which this symbol is valid */
 	unsigned int num_address_ranges;
 
-	/* Address ranges, or scopes, for which this symbol is valid */
-	address_range ranges[0];                                   /* Actual array length should be num_address_ranges */
+	/* PC address ranges (scopes), with the corresponding values, for this symbol */
+	local_fixed_address_range local_fixed_address_ranges[0];   /* Actual array length should be num_address_ranges */
 } local_fixed_symbol_value;
 
 
@@ -145,7 +200,7 @@ typedef struct
 	/* Address range for which this eval rule is valid */
 	address_range range;
 
-	/* Register identifier this symbol is offset from.  See list of MAME_DBGSRC_REGISTER_*
+	/* Register identifier this symbol is offset from.  See list of MAME_SRCDBG_REGISTER_*
 	   values from srcdbg_api.h */
 	unsigned char reg;
 
@@ -165,31 +220,6 @@ typedef struct
 	/* Evaluation rules for calculating this symbol's values */
 	local_relative_eval_rule local_relative_eval_rules[0];     /* Actual array length should be num_local_relative_eval_rules */
 } local_relative_symbol_value;
-
-/*
-    mame_debug_info_simple format is composed from above structs as follows:
-
-    mame_debug_info_simple_header   header
-    char                            source_file_paths[][]
-    srcdbg_line_mapping             line_mappings[num_line_mappings]
-    char                            symbol_names[][]
-    global_fixed_symbol_value       global_fixed_symbol_values[num_global_fixed_symbol_values]
-    local_fixed_symbol_value        local_fixed_symbol_values[]
-    local_relative_symbol_value     local_relative_symbol_values[]
-
-    Description:
-    - Each source_file_paths[i] is a null-terminated string path to a source file.  The
-      first dimension index fits into an unsigned int.
-    - line_mappings need not be in any order
-    - There may be 0, 1, or more line_mappings entries per source file / line number pair,
-      and only for line numbers corresponding to the first byte of a range of machine-language instructions.
-    - No two line_mappings entries should have intersecting address ranges.
-    - A symbol name may not appear in multiple global_fixed_symbol_values entries, or in
-        both a global_fixed_symbol_values entry and one of the local_* entries.
-    - A symbol name may appear in multiple entries of local_fixed_symbol_values[] and
-        local_relative_symbol_values[], but not with intersecting scope address ranges.
-    - There is no compiler padding in these structures
-*/
 
 #pragma pack(pop)
 

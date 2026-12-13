@@ -93,21 +93,21 @@ extern "C" {
   Error codes
 **********************************************************************/
 
-#define MAME_SRCDBG_E_SUCCESS           0
-#define MAME_SRCDBG_E_OUTOFMEMORY       1
-#define MAME_SRCDBG_E_IMPORT_FAILED     2
-#define MAME_SRCDBG_E_FOPEN_ERROR       3
-#define MAME_SRCDBG_E_FWRITE_ERROR      4
-#define MAME_SRCDBG_E_FCLOSE_ERROR      5
-#define MAME_SRCDBG_E_INVALID_SRC_IDX   6
-#define MAME_SRCDBG_E_EXCEPTION         7
+#define MAME_SRCDBG_E_SUCCESS               0
+#define MAME_SRCDBG_E_OUTOFMEMORY           1
+#define MAME_SRCDBG_E_IMPORT_FAILED         2
+#define MAME_SRCDBG_E_FOPEN_ERROR           3
+#define MAME_SRCDBG_E_FWRITE_ERROR          4
+#define MAME_SRCDBG_E_FCLOSE_ERROR          5
+#define MAME_SRCDBG_E_INVALID_SRC_IDX       6
+#define MAME_SRCDBG_E_EXCEPTION             7
+#define MAME_SRCDBG_E_LOCAL_RANGE_OVERLAP   8
 
 
 /*********************************************************************
   Symbol flags
 
-  Flags passed to mame_srcdbg_simp_add_global_fixed_symbol to
-  customize symbol behavior
+  Flags to customize symbol behavior
 **********************************************************************/
 
 /* Default symbol behavior */
@@ -180,8 +180,9 @@ LIB_PUBLIC int mame_srcdbg_simp_add_global_fixed_symbol(void * srcdbg_simp_state
     [in] address_last - High address of the scope (inclusive), representing address of first byte
         of last instruction
     [in] symbol_value - Value of symbol (such as an address)
+    [in] symbol_flags - Bitmask from MAME_SRCDBG_SYMFLAG_* values above
 */
-LIB_PUBLIC int mame_srcdbg_simp_add_local_fixed_symbol(void * srcdbg_simp_state, const char * symbol_name, unsigned short address_first, unsigned short address_last, int symbol_value);
+LIB_PUBLIC int mame_srcdbg_simp_add_local_fixed_symbol(void * srcdbg_simp_state, const char * symbol_name, unsigned short address_first, unsigned short address_last, int symbol_value, unsigned int symbol_flags);
 
 /*
     mame_srcdbg_simp_add_local_relative_symbol - Adds a new local relative symbol.  Such symbols
@@ -231,4 +232,4 @@ LIB_PUBLIC int mame_srcdbg_get_version_info(int * srcdbg_lib_major, int * srcdbg
 }
 #endif
 
-#endif /* MAME_SRCDBG_FORMAT_WRITER_H */
+#endif /* MAME_SRCDBG_API_H */
