@@ -417,3 +417,17 @@ data/docs/manual/x967.html.i
 data/extra/gcc6809lw-4.6.4-11.patch.i
 data/docs/manual/x1048.html.i
 data/.hgeol.i
+data/docs/manual/x1052.html.i
+data/docs/manual/c1129.html.i
+data/docs/manual/c1067.html.i
+data/docs/manual/x985.html.i
+data/maint/buildrelease.sh.i
+data/test/tests/resolve.pl.i
+data/test/tests/sectionorg.pl.i
+data/docs/manual/x971.html.i
+data/docs/manual/x865.html.i
+data/test/tests/linkscript.pl.i
+data/lwlib/lw_bitvector.h.i
+data/docs/manual/x860.html.i
+data/mame_srcdbg/srcdbg_api.h.i
+data/mame_srcdbg/srcdbg_format.h.i

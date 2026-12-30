@@ -26,6 +26,7 @@ this program. If not, see <http://www.gnu.org/licenses/>.
 #include <lw_win.h>	// windows build
 #endif
 
+#include <lw_bitvector.h>
 #include <lw_expr.h>
 #include <lw_stringlist.h>
 #include <lw_stack.h>
@@ -88,40 +89,46 @@ enum lwasm_flags_e
 
 enum lwasm_pragmas_e
 {
-	PRAGMA_NONE = 0,						// no pragmas in effect
-	PRAGMA_DOLLARNOTLOCAL 		= 1 << 0,	// dollar sign does not make a symbol local
-	PRAGMA_NOINDEX0TONONE 		= 1 << 1,	// do not change implicit 0,R to ,R
-	PRAGMA_UNDEFEXTERN			= 1 << 2,	// undefined symbols are considered to be external
-	PRAGMA_CESCAPES 			= 1 << 3,	// allow C style escapes in fcc, fcs, fcn, etc.
-	PRAGMA_IMPORTUNDEFEXPORT	= 1 << 4,	// imports symbol if undefined upon export
-	PRAGMA_PCASPCR				= 1 << 5,	// treats ,PC as ,PCR instead of constant offset
-	PRAGMA_SHADOW				= 1 << 6,	// allow macros to shadow builtin operations
-	PRAGMA_NOLIST				= 1 << 7,	// don't show line in listing
-	PRAGMA_AUTOBRANCHLENGTH		= 1 << 8,	// automatically select proper length for relative branches
-	PRAGMA_EXPORT				= 1 << 9,	// export symbols by default, unless local
-	PRAGMA_SYMBOLNOCASE			= 1 << 10,	// symbols defined under this pragma are matched case insensitively
-	PRAGMA_CONDUNDEFZERO		= 1 << 11,	// treat undefined symbols as zero in conditionals during pass 1
-	PRAGMA_6800COMPAT			= 1 << 12,	// enable 6800 compatibility opcodes
-	PRAGMA_FORWARDREFMAX		= 1 << 13,	// force incomplete references on pass 1 to maximum mode
-	PRAGMA_6809					= 1 << 14,	// 6809/6309 assembly mode
-	PRAGMA_TESTMODE				= 1 << 15,	// enable test mode (for internal unit testing)
-	PRAGMA_C					= 1 << 16,	// enable cycle counts
-	PRAGMA_CD					= 1 << 17,	// enable detailed cycle count
-	PRAGMA_CT					= 1 << 18,	// enable cycle count running total
-	PRAGMA_CC					= 1 << 19,	// clear cycle count running total
-	PRAGMA_QRTS					= 1 << 20,	// enable BRA ?RTS support
-	PRAGMA_M80EXT				= 1 << 21,	// enable Macro-80C assembler extensions
-	PRAGMA_6809CONV				= 1 << 22,	// enable 6809 convenience ops
-	PRAGMA_6309CONV				= 1 << 23,	// enable 6309 convenience ops
-	PRAGMA_NEWSOURCE			= 1 << 24,	// don't use compatibility source format
-	PRAGMA_OPERANDSIZE			= 1 << 25,	// warn if operand size is bigger than required
-	PRAGMA_EMUEXT				= 1 << 26,  // enable emulator extensions
-	PRAGMA_NOOUTPUT             = 1 << 27,  // disable object code output
-	PRAGMA_NOEXPANDCOND         = 1 << 28,  // hide conditionals and skipped output in listings
-	PRAGMA_NOLISTCODE           = 1 << 29,  // hide line in listing even if it generates code
-	PRAGMA_ASM09				= 1 << 30,	// enable Motorola ASM09 compatibility (IFC/IFNC, EXIT/EXITM, paren-grouped macro args)
-	PRAGMA_CLEARBIT				= 1 << 31	// reserved to indicate negated pragma flag status
+	PRAGMA_NONE = 0,            // no pragmas in effect
+	PRAGMA_DOLLARNOTLOCAL,      // dollar sign does not make a symbol local
+	PRAGMA_NOINDEX0TONONE,      // do not change implicit 0,R to ,R
+	PRAGMA_UNDEFEXTERN,         // undefined symbols are considered to be external
+	PRAGMA_CESCAPES,            // allow C style escapes in fcc, fcs, fcn, etc.
+	PRAGMA_IMPORTUNDEFEXPORT,   // imports symbol if undefined upon export
+	PRAGMA_PCASPCR,             // treats ,PC as ,PCR instead of constant offset
+	PRAGMA_SHADOW,              // allow macros to shadow builtin operations
+	PRAGMA_NOLIST,              // don't show line in listing
+	PRAGMA_AUTOBRANCHLENGTH,    // automatically select proper length for relative branches
+	PRAGMA_EXPORT,              // export symbols by default, unless local
+	PRAGMA_SYMBOLNOCASE,        // symbols defined under this pragma are matched case insensitively
+	PRAGMA_CONDUNDEFZERO,       // treat undefined symbols as zero in conditionals during pass 1
+	PRAGMA_6800COMPAT,          // enable 6800 compatibility opcodes
+	PRAGMA_FORWARDREFMAX,       // force incomplete references on pass 1 to maximum mode
+	PRAGMA_6809,                // 6809/6309 assembly mode
+	PRAGMA_TESTMODE,            // enable test mode (for internal unit testing)
+	PRAGMA_C,                   // enable cycle counts
+	PRAGMA_CD,                  // enable detailed cycle count
+	PRAGMA_CT,                  // enable cycle count running total
+	PRAGMA_CC,                  // clear cycle count running total
+	PRAGMA_QRTS,                // enable BRA ?RTS support
+	PRAGMA_M80EXT,              // enable Macro-80C assembler extensions
+	PRAGMA_6809CONV,            // enable 6809 convenience ops
+	PRAGMA_6309CONV,            // enable 6309 convenience ops
+	PRAGMA_NEWSOURCE,           // don't use compatibility source format
+	PRAGMA_OPERANDSIZE,         // warn if operand size is bigger than required
+	PRAGMA_EMUEXT,              // enable emulator extensions
+	PRAGMA_NOOUTPUT,            // disable object code output
+	PRAGMA_NOEXPANDCOND,        // hide conditionals and skipped output in listings
+	PRAGMA_NOLISTCODE,          // hide line in listing even if it generates code
+	PRAGMA_ASM09,               // enable Motorola ASM09 compatibility (IFC/IFNC, EXIT/EXITM, paren-grouped macro args)
+	PRAGMA_6309EMU,             // set assumption to 6309 in 6809 emulation mode; affects cycle counts mostly
+	PRAGMA_NOAUTODP,            // do not automatically select DP addressing
+	PRAGMA_EXADDR,              // require explicit extended or direct addressing sigils (<, >)
+	PRAGMA__NUM
 };
+
+// needs to be a bit position that is left of all the bits in PRAGMA__NUM
+#define PRAGMA_CLEARBIT 0x8000  // this allows for more than 32000  pragmas and is 16 bit compatible
 
 enum
 {
@@ -136,6 +143,7 @@ struct reloctab_s
 	lw_expr_t offset;					// offset of relocation
 	int size;							// size of relocation
 	lw_expr_t expr;						// relocation expression
+	struct line_s *line;				// the line whose bytes it patches
 	reloctab_t *next;
 };
 
@@ -224,14 +232,17 @@ typedef enum
 	E_INCLUDEBIN_ILL_LENGTH     = 61,
 	E_NESTED_PHASE              = 62,
 	E_MISSING_PHASE             = 63,
-
+	E_SECTION_TOO_LARGE         = 64,
+	E_SECTION_ADDRESS           = 65,
+	E_EXPLICIT_MODE             = 66,
 	/* warnings must be 1000 or greater */
 
 	W_DUPLICATE_SECTION			= 1000,
 	W_ENDSTRUCT_WITHOUT			= 1001,
 	W_NOT_SUPPORTED				= 1002,
 	W_USER_SPECIFIED			= 1003,
-	W_OPERAND_SIZE				= 1004
+	W_OPERAND_SIZE				= 1004,
+	W_MACRO_ARG_UNUSED			= 1005
 } lwasm_errorcode_t;
 
 #define NOWARN_NONE             0
@@ -313,7 +324,7 @@ struct line_s
 	int conditional_return;				// for ?RTS handling (1 if RTS follows)
 	int hasoperand;						// set during parsing if line has an operand
 	asmstate_t *as;						// assembler state data ptr
-	int pragmas;						// pragmas in effect for the line
+	LW_BITVECTOR(PRAGMA__NUM) pragmas;	// pragmas in effect for the line
 	int context;						// the symbol context number
 	char *ltext;						// line number
 	char *linespec;						// line spec
@@ -329,6 +340,7 @@ struct line_s
 	int noexpand_end;					// end of a no-expand block
 	int hideline;						// set if we're going to hide this line on output	
 	int hidecond;                       // set if we're going to hide this line due to condition hiding
+	int placed;                         // set once the object writer has placed this line's bytes
 };
 
 enum
@@ -409,7 +421,7 @@ struct asmstate_s
 	int debug_level;					// level of debugging requested
 	FILE *debug_file;					// FILE * to output debug messages to
 	int flags;							// assembly flags
-	int pragmas;						// pragmas currently in effect
+	LW_BITVECTOR(PRAGMA__NUM) pragmas;	// pragmas currently in effect
 	int errorcount;						// number of errors encountered
 	int warningcount;					// number of warnings issued
 	int testmode_errorcount;			// number of errors in testmode
@@ -485,6 +497,9 @@ void lwasm_error_testmode(line_t *cl, const char* msg, int fatal);
 
 void lwasm_register_error(asmstate_t *as, line_t *cl, lwasm_errorcode_t err);
 void lwasm_register_error2(asmstate_t *as, line_t *cl, lwasm_errorcode_t err, const char* fmt, ...);
+void lwasm_check_section_sizes(asmstate_t *as);
+int lwasm_section_offset(asmstate_t *as, line_t *l, int *off);
+int lwasm_section_bytes(line_t *l);
 
 int lwasm_next_context(asmstate_t *as);
 void lwasm_emit(line_t *cl, int byte);
@@ -523,7 +538,7 @@ void dump_state(asmstate_t *as);
 #endif
 
 #define OPLEN(op) (((op)>0xFF)?2:1)
-#define CURPRAGMA(l,p)	(((l) && ((l)->pragmas & (p))) ? 1 : 0)
+#define CURPRAGMA(l, p) ((l) && LW_BITVECTOR_ISSET((l)->pragmas, (p)))
 
 /* some functions for parsing */
 /* skip to the start of the next token if the current parsing mode allows it */

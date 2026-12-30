@@ -20,6 +20,7 @@ this program. If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include <stdarg.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <ctype.h>
@@ -144,7 +145,7 @@ void lw_expr_add_operand(lw_expr_t E, lw_expr_t O);
 lw_expr_t lw_expr_copy(lw_expr_t E)
 {
 	lw_expr_t r;
-	struct lw_expr_opers *o;
+	struct lw_expr_opers *o, *no, *tail = NULL;
 	
 	if (!E)
 		return NULL;
@@ -154,9 +155,18 @@ lw_expr_t lw_expr_copy(lw_expr_t E)
 	
 	if (E -> type == lw_expr_type_var)
 		r -> value2 = lw_strdup(E -> value2);
+	// append each operand at the tail directly; walking the list for
+	// every operand made copying a long sum quadratic
 	for (o = E -> operands; o; o = o -> next)
 	{
-		lw_expr_add_operand(r, o -> p);
+		no = lw_alloc(sizeof(struct lw_expr_opers));
+		no -> p = lw_expr_copy(o -> p);
+		no -> next = NULL;
+		if (tail)
+			tail -> next = no;
+		else
+			r -> operands = no;
+		tail = no;
 	}
 	
 	return r;
@@ -528,6 +538,56 @@ int lw_expr_simplify_compareoperandlist(struct lw_expr_opers **ol1, struct lw_ex
 	if (o1 || o2)
 		return 0;
 	return 1;
+}
+
+/*
+A structural hash consistent with lw_expr_compare: two expressions that
+compare equal hash equal.
+*/
+static unsigned int lw_expr_hash(lw_expr_t E)
+{
+	unsigned int h = 2166136261u;
+	struct lw_expr_opers *o;
+	
+	h = (h ^ (unsigned int)E -> type) * 16777619u;
+	h = (h ^ (unsigned int)E -> value) * 16777619u;
+	if (E -> type == lw_expr_type_var)
+	{
+		unsigned char *p;
+		for (p = E -> value2; *p; p++)
+			h = (h ^ *p) * 16777619u;
+	}
+	else if (E -> type == lw_expr_type_special)
+	{
+		h = (h ^ (unsigned int)(((uintptr_t)E -> value2) >> 4)) * 16777619u;
+		h = (h ^ (unsigned int)(((uint64_t)(uintptr_t)E -> value2) >> 36)) * 16777619u;
+	}
+	for (o = E -> operands; o; o = o -> next)
+		h = (h ^ lw_expr_hash(o -> p)) * 16777619u;
+	return h;
+}
+
+/*
+A hash that two terms must share for lw_expr_simplify_isliketerm to call
+them alike. Every case of that test ends by comparing the last operand of
+a "times" with the last operand of the other "times", or with the whole
+of a term that is not a "times", so the last operand (or the whole term)
+is what gets hashed. It is only a filter: terms with equal hashes still
+go through the full test.
+*/
+static unsigned int lw_expr_likehash(lw_expr_t e)
+{
+	struct lw_expr_opers *o;
+	
+	if (e -> type == lw_expr_type_oper && e -> value == lw_expr_oper_times)
+	{
+		if (!e -> operands)
+			return 0;
+		for (o = e -> operands; o -> next; o = o -> next)
+			/* do nothing */ ;
+		return lw_expr_hash(o -> p);
+	}
+	return lw_expr_hash(e);
 }
 
 int lw_expr_simplify_isliketerm(lw_expr_t e1, lw_expr_t e2)
@@ -906,49 +966,40 @@ again:
 		return;
 	}
 
-	if (E -> value == lw_expr_oper_plus)
+	// gather the constants of a + or * into one term at the end; the
+	// other operands keep their nodes and their order
+	if (E -> value == lw_expr_oper_plus || E -> value == lw_expr_oper_times)
 	{
 		lw_expr_t e1;
-		int cval = 0;
+		struct lw_expr_opers *ol, *on, *tail = NULL;
+		int cval = (E -> value == lw_expr_oper_plus) ? 0 : 1;
 		
-		e1 = lw_expr_create();
-		e1 -> operands = E -> operands;
-		E -> operands = 0;
+		ol = E -> operands;
+		E -> operands = NULL;
 		
-		for (o = e1 -> operands; o; o = o -> next)
+		for (o = ol; o; o = on)
 		{
+			on = o -> next;
+			o -> next = NULL;
 			if (o -> p -> type == lw_expr_type_int)
-				cval += o -> p -> value;
+			{
+				if (E -> value == lw_expr_oper_plus)
+					cval += o -> p -> value;
+				else
+					cval *= o -> p -> value;
+				lw_expr_destroy(o -> p);
+				lw_free(o);
+			}
 			else
-				lw_expr_add_operand(E, o -> p);
+			{
+				if (tail)
+					tail -> next = o;
+				else
+					E -> operands = o;
+				tail = o;
+			}
 		}
-		lw_expr_destroy(e1);
-		if (cval)
-		{
-			e1 = lw_expr_build(lw_expr_type_int, cval);
-			lw_expr_add_operand(E, e1);
-			lw_expr_destroy(e1);
-		}
-	}
-
-	if (E -> value == lw_expr_oper_times)
-	{
-		lw_expr_t e1;
-		int cval = 1;
-		
-		e1 = lw_expr_create();
-		e1 -> operands = E -> operands;
-		E -> operands = 0;
-		
-		for (o = e1 -> operands; o; o = o -> next)
-		{
-			if (o -> p -> type == lw_expr_type_int)
-				cval *= o -> p -> value;
-			else
-				lw_expr_add_operand(E, o -> p);
-		}
-		lw_expr_destroy(e1);
-		if (cval != 1)
+		if (cval != ((E -> value == lw_expr_oper_plus) ? 0 : 1))
 		{
 			e1 = lw_expr_build(lw_expr_type_int, cval);
 			lw_expr_add_operand(E, e1);
@@ -982,22 +1033,46 @@ again:
 		lw_expr_simplify_sortconstfirst(E);
 	
 	// look for like terms and collect them together
+	// each term is hashed once and the full comparison only runs on a
+	// hash match; a merged term carries on scanning for more of its kind
+	// instead of restarting the whole simplification, which made a sum
+	// with many cancelling terms cubic in its length. The caller repeats
+	// until nothing changes, so the zero terms left behind are folded
+	// away on the next round exactly as a restart would have folded them
 	if (E -> value == lw_expr_oper_plus)
 	{
 		struct lw_expr_opers *o2;
+		struct lw_expr_opers **nodes;
+		unsigned int *keys;
+		int nterms = 0, i, j;
+		
 		for (o = E -> operands; o; o = o -> next)
+			nterms++;
+		nodes = lw_alloc(sizeof(struct lw_expr_opers *) * (nterms + 1));
+		keys = lw_alloc(sizeof(unsigned int) * (nterms + 1));
+		for (o = E -> operands, i = 0; o; o = o -> next, i++)
 		{
+			nodes[i] = o;
+			keys[i] = (o -> p -> type == lw_expr_type_int) ? 0 : lw_expr_likehash(o -> p);
+		}
+		
+		for (i = 0; i < nterms; i++)
+		{
+			o = nodes[i];
 			// skip constants
 			if (o -> p -> type == lw_expr_type_int)
 				continue;
 			
 			// we have a term to match
 			// (o -> p) is first term
-			for (o2 = o -> next; o2; o2 = o2 -> next)
+			for (j = i + 1; j < nterms; j++)
 			{
 				lw_expr_t e1, e2;
 				
+				o2 = nodes[j];
 				if (o2 -> p -> type == lw_expr_type_int)
+					continue;
+				if (keys[i] != keys[j])
 					continue;
 
 				if (lw_expr_simplify_isliketerm(o -> p, o2 -> p))
@@ -1025,6 +1100,16 @@ again:
 					else
 						coef2 = 1;
 					coef += coef2;
+					if (coef == 0)
+					{
+						// the two cancel: both become zero now, and any
+						// later term of the same kind starts a new group
+						lw_expr_destroy(o -> p);
+						o -> p = lw_expr_build(lw_expr_type_int, 0);
+						lw_expr_destroy(o2 -> p);
+						o2 -> p = lw_expr_build(lw_expr_type_int, 0);
+						break;
+					}
 					e1 = lw_expr_create();
 					e1 -> type = lw_expr_type_oper;
 					e1 -> value = lw_expr_oper_times;
@@ -1038,11 +1123,12 @@ again:
 					o -> p = e1;
 					if (o2 -> p -> type == lw_expr_type_oper)
 					{
-						for (o = o2 -> p -> operands; o; o = o -> next)
+						struct lw_expr_opers *o3;
+						for (o3 = o2 -> p -> operands; o3; o3 = o3 -> next)
 						{
-							if (o -> p -> type == lw_expr_type_int)
+							if (o3 -> p -> type == lw_expr_type_int)
 								continue;
-							lw_expr_add_operand(e1, o -> p);
+							lw_expr_add_operand(e1, o3 -> p);
 						}
 					}
 					else
@@ -1051,10 +1137,11 @@ again:
 					}
 					lw_expr_destroy(o2 -> p);
 					o2 -> p = lw_expr_build(lw_expr_type_int, 0);
-					goto again;
 				}
 			}
 		}
+		lw_free(nodes);
+		lw_free(keys);
 	}
 
 
@@ -1105,29 +1192,19 @@ again:
 		else if (c != t)
 		{
 			// collapse out zero terms
-			struct lw_expr_opers *o2;
+			struct lw_expr_opers **pp;
 			
-			for (o = E -> operands; o; o = o -> next)
+			for (pp = &(E -> operands); *pp; )
 			{
+				o = *pp;
 				if (o -> p -> type == lw_expr_type_int && o -> p -> value == 0)
 				{
-					if (o == E -> operands)
-					{
-						E -> operands = o -> next;
-						lw_expr_destroy(o -> p);
-						lw_free(o);
-						o = E -> operands;
-					}
-					else
-					{
-						for (o2 = E -> operands; o2 -> next == o; o2 = o2 -> next)
-							/* do nothing */ ;
-						o2 -> next = o -> next;
-						lw_expr_destroy(o -> p);
-						lw_free(o);
-						o = o2;
-					}
+					*pp = o -> next;
+					lw_expr_destroy(o -> p);
+					lw_free(o);
 				}
+				else
+					pp = &(o -> next);
 			}
 		}
 		return;
@@ -1207,6 +1284,16 @@ void lw_expr_simplify_l(lw_expr_t E, void *priv)
 	}
 	do
 	{
+		if (E -> type == lw_expr_type_special)
+		{
+			// a special either stays as it is or is replaced outright,
+			// which shows in its fields, so no copy is needed to tell
+			int ot = E -> type, ov = E -> value;
+			void *ov2 = E -> value2;
+			lw_expr_simplify_go(E, priv);
+			c = !(E -> type == ot && E -> value == ov && E -> value2 == ov2);
+			continue;
+		}
 		te = lw_expr_copy(E);
 		lw_expr_simplify_go(E, priv);
 		c = 0;
@@ -1349,8 +1436,7 @@ lw_expr_t lw_expr_parse_expr(char **p, void *priv, int prec)
 		{ lw_expr_oper_or, "||", 25 },
 		
 		{ lw_expr_oper_bwand, "&", 51 }, // and higher than or due to above note
-		{ lw_expr_oper_bwor, "|", 50 },
-		{ lw_expr_oper_bwor, "!", 50 },
+		{ lw_expr_oper_bwor, "|", 50 }, // ! option for bwor is below to avoid shadowing !=
 		{ lw_expr_oper_bwxor, "^", 50 },
 
 		{ lw_expr_oper_bytepaste, "::", 45 },
@@ -1370,6 +1456,9 @@ lw_expr_t lw_expr_parse_expr(char **p, void *priv, int prec)
 		{ lw_expr_oper_le, "<=", 30 },
 		{ lw_expr_oper_gt, ">", 30 },
 		{ lw_expr_oper_ge, ">=", 30 },
+
+		/* down here to avoid breaking the != operator above */
+		{ lw_expr_oper_bwor, "!", 50 },
 		
 		{ lw_expr_oper_none, "", 0 }
 	};

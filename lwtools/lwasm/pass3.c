@@ -34,17 +34,26 @@ Resolve1 Pass
 repeatedly resolve instruction sizes and line addresses
 until nothing more reduces
 
+The sweeps alternate direction. A line whose size depends on a forward
+reference can only be sized once every undecided line between it and
+its target has been sized, so a run of such lines resolves from the
+back; a forward sweep settles one of them per pass, while a backward
+sweep settles the whole run in one pass. A run of backward references
+is the mirror image. Which lines end up sized does not depend on the
+order, only how many sweeps it takes.
+
 */
 void do_pass3(asmstate_t *as)
 {
 	int rc;
+	int backward = 0;
 	line_t *cl;
 	struct line_expr_s *le;
 	
 	do
 	{
 		rc = 0;
-		for (cl = as -> line_head; cl; cl = cl -> next)
+		for (cl = backward ? as -> line_tail : as -> line_head; cl; cl = backward ? cl -> prev : cl -> next)
 		{
 			as -> cl = cl;
 			
@@ -80,5 +89,6 @@ void do_pass3(asmstate_t *as)
 		}
 		if (as -> errorcount > 0)
 			return;
+		backward = !backward;
 	} while (rc > 0);
 }

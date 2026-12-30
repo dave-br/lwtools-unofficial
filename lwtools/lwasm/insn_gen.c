@@ -113,6 +113,12 @@ indexed:
 		return;
 	}
 	
+	if (CURPRAGMA(l, PRAGMA_EXADDR) && l -> lint2 < 0)
+	{
+		lwasm_register_error(as, l, E_EXPLICIT_MODE);
+		return;
+	}
+	
 	lwasm_save_expr(l, 0, s);
 
 	l -> minlen = OPLEN(instab[l -> insn].ops[0]) + 1 + elen;
@@ -131,6 +137,11 @@ indexed:
 	{
 		if (s -> value > 0xffff) lwasm_register_error(as, l, E_BYTE_OVERFLOW);
 
+		if (CURPRAGMA(l, PRAGMA_NOAUTODP))
+		{
+			l -> lint2 = 2;
+			goto out;
+		}
 		v1 = lw_expr_intval(s);
 		if (((v1 >> 8) & 0xff) == (l -> dpval & 0xff))
 		{
@@ -215,6 +226,11 @@ void insn_resolve_gen_aux(asmstate_t *as, line_t *l, int force, int elen)
 		
 		v = lw_expr_intval(e);
 
+		if (CURPRAGMA(l, PRAGMA_NOAUTODP))
+		{
+			l -> lint2 = 2;
+			goto out;
+		}
 		if (((v >> 8) & 0xff) == (l -> dpval & 0xff))
 		{
 			l -> lint2 = 0;

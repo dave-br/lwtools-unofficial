@@ -40,7 +40,7 @@ struct pragma_stack_entry
 {
 	int magic;	// must always be at the start of any input stack entry
 	int flag;	// the pragma flag bit
-	char str[1];	// magic number - this will be allocated bigger
+	char str[];	// magic number - this will be allocated bigger
 			// string will be what's needed to re-instate a pragma
 };
 
@@ -80,6 +80,9 @@ static const struct pragma_list set_pragmas[] =
 	{ "nooutput", "output", PRAGMA_NOOUTPUT },
 	{ "noexpandcond", "expandcond", PRAGMA_NOEXPANDCOND },
 	{ "asm09", "noasm09", PRAGMA_ASM09 },
+	{ "6309emu", "no6309emu", PRAGMA_6309EMU },
+	{ "noautodp", "autodp", PRAGMA_NOAUTODP },
+	{ "exaddr", "noexaddr", PRAGMA_EXADDR },
 	{ 0, 0, 0 }
 };
 
@@ -115,18 +118,22 @@ int parse_pragma_string(asmstate_t *as, char *str, int ignoreerr)
 		p = lw_token(np, ',', &np);
 		debug_message(as, 200, "Setting/resetting pragma %s", p);
 		pragma = parse_pragma_helper(p);
-		debug_message(as, 200, "Got pragma code %08X", pragma);
+		debug_message(as, 200, "Got pragma code %04X", pragma);
 		lw_free(p);
 
 		if (pragma == 0 && !ignoreerr)
 			return 0;
 
 		if (pragma & PRAGMA_CLEARBIT)
-			as->pragmas &= ~pragma;
+		{
+			LW_BITVECTOR_CLEAR(as -> pragmas, pragma & ~PRAGMA_CLEARBIT);
+			debug_message(as, 200, "Pragma cleared: %d", pragma);
+		}
 		else
-			as->pragmas |= pragma;
-		
-		debug_message(as, 200, "New pragma state: %08X", as -> pragmas);
+		{
+			LW_BITVECTOR_SET(as -> pragmas, pragma);
+			debug_message(as, 200, "Pragma set: %d", pragma);
+		}
 	}
 	return 1;
 }
@@ -147,14 +154,14 @@ PARSEFUNC(pseudo_parse_pragma)
 	{
 		lwasm_register_error(as, l, E_PRAGMA_UNRECOGNIZED);
 	}
-	if (as -> pragmas & PRAGMA_NOLIST)
-		l -> pragmas |= PRAGMA_NOLIST;
-	if (as -> pragmas & PRAGMA_NOLISTCODE)
-		l -> pragmas |= PRAGMA_NOLISTCODE;
-	if (as->pragmas & PRAGMA_CC)
+	if (LW_BITVECTOR_ISSET(as -> pragmas, PRAGMA_NOLIST))
+		LW_BITVECTOR_SET(l -> pragmas, PRAGMA_NOLIST);
+	if (LW_BITVECTOR_ISSET(as -> pragmas,PRAGMA_NOLISTCODE))
+		LW_BITVECTOR_SET(l -> pragmas, PRAGMA_NOLISTCODE);
+	if (LW_BITVECTOR_ISSET(as->pragmas, PRAGMA_CC))
 	{
-		l->pragmas |= PRAGMA_CC;
-		as->pragmas &= ~PRAGMA_CC;
+		LW_BITVECTOR_SET(l->pragmas, PRAGMA_CC);
+		LW_BITVECTOR_CLEAR(as->pragmas, PRAGMA_CC);
 	}
 	lw_free(ps);
 }
@@ -173,17 +180,17 @@ PARSEFUNC(pseudo_parse_starpragma)
 	
 	// *pragma must NEVER throw an error
 	parse_pragma_string(as, ps, 1);
-	if (as -> pragmas & PRAGMA_NOLIST)
-		l -> pragmas |= PRAGMA_NOLIST;
-	if (as -> pragmas & PRAGMA_NOLISTCODE)
-		l -> pragmas |= PRAGMA_NOLISTCODE;
-	if (as->pragmas & PRAGMA_CC)
+	if (LW_BITVECTOR_ISSET(as -> pragmas, PRAGMA_NOLIST))
+		LW_BITVECTOR_SET(l -> pragmas, PRAGMA_NOLIST);
+	if (LW_BITVECTOR_ISSET(as -> pragmas,PRAGMA_NOLISTCODE))
+		LW_BITVECTOR_SET(l -> pragmas, PRAGMA_NOLISTCODE);
+	if (LW_BITVECTOR_ISSET(as->pragmas, PRAGMA_CC))
 	{
-		l->pragmas |= PRAGMA_CC;
-		as->pragmas &= ~PRAGMA_CC;
+		LW_BITVECTOR_SET(l->pragmas, PRAGMA_CC);
+		LW_BITVECTOR_CLEAR(as->pragmas, PRAGMA_CC);
 	}
 	if (instab[l->insn].ops[3] == -2)
-		l -> pragmas |= PRAGMA_NOLIST;
+		LW_BITVECTOR_SET(l -> pragmas, PRAGMA_NOLIST);
 	lw_free(ps);
 }
 
@@ -231,9 +238,9 @@ PARSEFUNC(pseudo_parse_starpragmapop)
 					lw_free(pse);
 				}
 				if (set_pragmas[i].flag == PRAGMA_NOLIST)
-					l -> pragmas |= PRAGMA_NOLIST;
+					LW_BITVECTOR_SET(l -> pragmas, PRAGMA_NOLIST);
 				if (set_pragmas[i].flag == PRAGMA_NOLISTCODE)
-					l -> pragmas |= PRAGMA_NOLISTCODE;
+					LW_BITVECTOR_SET(l -> pragmas, PRAGMA_NOLISTCODE);
 			}
 		}
 		lw_free(pp);
@@ -270,7 +277,7 @@ PARSEFUNC(pseudo_parse_starpragmapush)
 			{
 				/* found set or reset pragma */
 				/* push pragma state */
-				if (as -> pragmas & (set_pragmas[i].flag))
+				if (LW_BITVECTOR_ISSET(as -> pragmas, (set_pragmas[i].flag)))
 				{
 					/* use set string */
 					t = (char *)set_pragmas[i].setstr;
@@ -280,7 +287,7 @@ PARSEFUNC(pseudo_parse_starpragmapush)
 					/* use reset string */
 					t = (char *)set_pragmas[i].resetstr;
 				}
-				pse = lw_alloc(sizeof(struct pragma_stack_entry) + strlen(t));
+				pse = lw_alloc(sizeof(struct pragma_stack_entry) + strlen(t) + 1);
 				pse -> flag = set_pragmas[i].flag;
 				pse -> magic = 0x42424242;
 				strcpy((char *)&(pse -> str), t);
@@ -289,9 +296,9 @@ PARSEFUNC(pseudo_parse_starpragmapush)
 				input_stack_push(as, (input_stack_entry *)pse);
 				
 				if (set_pragmas[i].flag == PRAGMA_NOLIST)
-					l -> pragmas |= PRAGMA_NOLIST;
+					LW_BITVECTOR_SET(l -> pragmas, PRAGMA_NOLIST);
 				if (set_pragmas[i].flag == PRAGMA_NOLISTCODE)
-					l -> pragmas |= PRAGMA_NOLISTCODE;
+					LW_BITVECTOR_SET(l -> pragmas, PRAGMA_NOLISTCODE);
 			}
 		}
 		lw_free(pp);

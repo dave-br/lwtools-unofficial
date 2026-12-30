@@ -259,7 +259,7 @@ static int parse_opts(int key, char *arg, void *state)
 			as -> output_format = OUTPUT_FLEX;
 		else if (!strcasecmp(arg, "os9"))
 		{
-			as -> pragmas |= PRAGMA_DOLLARNOTLOCAL;
+			LW_BITVECTOR_SET(as -> pragmas, PRAGMA_DOLLARNOTLOCAL);
 			as -> output_format = OUTPUT_OS9;
 		}
 		else if (!strcasecmp(arg, "lwmod"))
@@ -282,11 +282,11 @@ static int parse_opts(int key, char *arg, void *state)
 		break;
 
 	case '9':
-		as -> pragmas |= PRAGMA_6809;
+		LW_BITVECTOR_SET(as -> pragmas, PRAGMA_6809);
 		break;
 
 	case '3':
-		as -> pragmas &= ~PRAGMA_6809;
+		LW_BITVECTOR_CLEAR(as -> pragmas, PRAGMA_6809);
 		break;
 
 	case 'P':
@@ -299,7 +299,7 @@ static int parse_opts(int key, char *arg, void *state)
 		break;
 
 	case 0x200:
-		as -> pragmas |= PRAGMA_6800COMPAT;
+		LW_BITVECTOR_SET(as -> pragmas, PRAGMA_6800COMPAT);
 		break;
 		
 	case lw_cmdline_key_end:
@@ -390,7 +390,7 @@ int main(int argc, char **argv)
 
 	// enable the "forward reference maximum size" pragma; old available
 	// can be obtained with --pragma=noforwardrefmax
-	asmstate.pragmas = PRAGMA_FORWARDREFMAX;
+	LW_BITVECTOR_SET(asmstate.pragmas, PRAGMA_FORWARDREFMAX);
 	
 	/* parse command line arguments */	
 	if (lw_cmdline_parse(&cmdline_parser, argc, argv, 0, 0, &asmstate) != 0)
@@ -432,6 +432,16 @@ int main(int argc, char **argv)
 				lwasm_do_unicorns(&asmstate);
 			else
 				lwasm_show_errors(&asmstate);
+			exit(1);
+		}
+	}
+
+	if (asmstate.output_format == OUTPUT_OBJ && (asmstate.flags & FLAG_DEPEND) == 0)
+	{
+		lwasm_check_section_sizes(&asmstate);
+		if (asmstate.errorcount > 0)
+		{
+			lwasm_show_errors(&asmstate);
 			exit(1);
 		}
 	}

@@ -35,6 +35,8 @@ this program. If not, see <http://www.gnu.org/licenses/>.
 #include "lw_string.h"
 
 void register_struct_entry(asmstate_t *as, line_t *l, int size, structtab_t *ss);
+time_t lwasm_time(time_t *tloc);
+struct tm *lwasm_localtime(const time_t *timer);
 
 // for "dts"
 PARSEFUNC(pseudo_parse_dts)
@@ -45,8 +47,8 @@ PARSEFUNC(pseudo_parse_dts)
 	skip_operand(p);
 	l -> len = 0;
 
-	tp = time(NULL);
-	t = l ->lstr = lw_strdup(ctime(&tp));
+	tp = lwasm_time(NULL);
+	t = l ->lstr = lw_strdup(asctime(lwasm_localtime(&tp)));
 
 	while (*t)
 	{
@@ -79,8 +81,8 @@ EMITFUNC(pseudo_emit_dtb)
 	time_t tp;
 	struct tm *t;
 	
-	tp = time(NULL);
-	t = localtime(&tp);
+	tp = lwasm_time(NULL);
+	t = lwasm_localtime(&tp);
 
 	lwasm_emit(l, t -> tm_year);
 	lwasm_emit(l, t -> tm_mon + 1);
@@ -310,7 +312,7 @@ static int cstringlen(asmstate_t *as, line_t *ln, char **p, char delim)
 	int blen = 0;
 	int bsize = 0;
 	
-	if (!(as -> pragmas & PRAGMA_CESCAPES))
+	if (!LW_BITVECTOR_ISSET(as -> pragmas, PRAGMA_CESCAPES))
 	{
 		for (; **p && **p != delim; (*p)++)
 		{
@@ -1499,11 +1501,11 @@ again:
 	if (pragma & PRAGMA_CLEARBIT)
 	{
 		pragma &= ~PRAGMA_CLEARBIT;			/* strip off flag bit */
-		compare = l -> pragmas & pragma ? 0 : 1;
+		compare = !LW_BITVECTOR_ISSET(l -> pragmas, pragma);
 	}
 	else
 	{
-		compare = l -> pragmas & pragma;
+		compare = LW_BITVECTOR_ISSET(l -> pragmas, pragma);
 	}
 
 	if (!compare)
@@ -1522,14 +1524,19 @@ again:
 PARSEFUNC(pseudo_parse_error)
 {
 	lwasm_register_error2(as, l, E_USER_SPECIFIED, "%s", *p);
-	skip_operand(p);
+	l -> len = 0;
+	// we're consuming the rest of the line, so actually do so
+	while (**p)
+		(*p)++;
 }
 
 PARSEFUNC(pseudo_parse_warning)
 {
 	lwasm_register_error2(as, l, W_USER_SPECIFIED, "%s", *p);
 	l -> len = 0;
-	skip_operand(p);
+	// we're consuming the rest of the line, so actually do so
+	while (**p)
+		(*p)++;
 }
 
 PARSEFUNC(pseudo_parse_includebin)
@@ -2492,4 +2499,48 @@ PARSEFUNC(pseudo_parse_exit)
 		return;
 
 	input_drain_string(as);
+}
+
+// Returns 1 and stores the value in *val if SOURCE_DATE_EPOCH is set to a
+// valid non-negative integer; returns 0 otherwise.
+static int lwasm_source_date_epoch(time_t *val)
+{
+	char *sde = getenv("SOURCE_DATE_EPOCH");
+	char *endptr;
+	long long v;
+
+	if (sde == NULL || *sde == '\0')
+		return 0;
+
+	v = strtoll(sde, &endptr, 10);
+	if (endptr == sde || *endptr != '\0' || v < 0)
+		return 0;
+
+	if (val)
+		*val = (time_t)v;
+	return 1;
+}
+
+time_t lwasm_time(time_t *tloc)
+{
+	time_t tp;
+
+	if (!lwasm_source_date_epoch(&tp))
+		tp = time(NULL);
+
+	if (tloc != NULL)
+		*tloc = tp;
+
+	return tp;
+}
+
+struct tm *lwasm_localtime(const time_t *timer)
+{
+	if (timer == NULL)
+		return NULL;
+
+	if (lwasm_source_date_epoch(NULL))
+		return gmtime(timer);
+
+	return localtime(timer);
 }

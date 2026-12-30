@@ -307,11 +307,15 @@ const char* lwasm_lookup_error(lwasm_errorcode_t error_code)
 		case E_INCLUDEBIN_ILL_LENGTH:	return "Length value out of range";
 		case E_NESTED_PHASE:            return "Nested PHASE not supported";
 		case E_MISSING_PHASE:            return "DEPHASE without PHASE";
+		case E_SECTION_TOO_LARGE:        return "Section exceeds 64K";
+		case E_SECTION_ADDRESS:          return "Address within section does not reduce to a constant offset";
+		case E_EXPLICIT_MODE:           return "Explicit use of < or > required";
 
 		case W_ENDSTRUCT_WITHOUT:		return "ENDSTRUCT without STRUCT";
 		case W_DUPLICATE_SECTION:		return "Section flags can only be specified the first time; ignoring duplicate definition";
 		case W_NOT_SUPPORTED:			return "Not supported";
 		case W_OPERAND_SIZE:			return "Operand size larger than required";
+		case W_MACRO_ARG_UNUSED:		return "Macro argument never used:";
 		default:						return "Error";
 	}
 }
@@ -1121,6 +1125,7 @@ int lwasm_emitexpr(line_t *l, lw_expr_t expr, int size)
 			lw_expr_destroy(te);
 			lwasm_reduce_expr(l -> as, re -> offset);
 			re -> size = size;
+			re -> line = l;
 			if (ad.ms == 1)
 				re -> expr = lw_expr_copy(expr);
 			else
@@ -1159,6 +1164,7 @@ int lwasm_emitexpr(line_t *l, lw_expr_t expr, int size)
 				lwasm_reduce_expr(l -> as, re -> offset);
 				re -> expr = te2;
 				re -> size = 2;
+				re -> line = l;
 
 				te = lw_expr_build(lw_expr_type_int, 0xFFFF);
 				te2 = lw_expr_build(lw_expr_type_oper, lw_expr_oper_bwand, expr, te);
@@ -1173,6 +1179,7 @@ int lwasm_emitexpr(line_t *l, lw_expr_t expr, int size)
 				lwasm_reduce_expr(l -> as, re -> offset);
 				re -> expr = te2;
 				re -> size = 2;
+				re -> line = l;
 			}
 			else
 			{
@@ -1185,6 +1192,7 @@ int lwasm_emitexpr(line_t *l, lw_expr_t expr, int size)
 				lw_expr_destroy(te);
 				lwasm_reduce_expr(l -> as, re -> offset);
 				re -> size = size;
+				re -> line = l;
 				re -> expr = lw_expr_copy(expr);
 			}
 			for (v = 0; v < size; v++)
@@ -1375,12 +1383,21 @@ lw_expr_t lwasm_parse_cond(asmstate_t *as, char **p)
 	}
 
 	/* we need to simplify the expression here */
-	debug_message(as, 250, "Doing interim reductions");
-	lwasm_interim_reduce(as);
-	debug_message(as, 250, "COND EXPR: %s", lw_expr_print(e));
 	debug_message(as, 250, "Reducing expression");
 	lwasm_reduce_expr(as, e);
 	debug_message(as, 250, "COND EXPR: %s", lw_expr_print(e));
+	
+	/* only a condition that is not yet constant needs the lines parsed
+	   so far resolved; a sweep of them all for every IF made a source
+	   full of constant conditions quadratic in its length */
+	if (!lw_expr_istype(e, lw_expr_type_int))
+	{
+		debug_message(as, 250, "Doing interim reductions");
+		lwasm_interim_reduce(as);
+		debug_message(as, 250, "Reducing expression");
+		lwasm_reduce_expr(as, e);
+		debug_message(as, 250, "COND EXPR: %s", lw_expr_print(e));
+	}
 /*	lwasm_reduce_expr(as, e);
 	debug_message(as, 250, "COND EXPR: %s", lw_expr_print(e));
 	lwasm_reduce_expr(as, e);
@@ -1543,4 +1560,93 @@ void lwasm_reduce_line_exprs(line_t *cl)
 	debug_message(as, 100, "Reduce expressions: daddr = %s", lw_expr_print(cl -> daddr));
 	if (cl -> phase)
 		debug_message(as, 100, "Reduce expressions: phase = %s", lw_expr_print(cl -> phase));
+}
+
+/*
+The number of bytes a line contributes to its section in the object file:
+the emitted bytes when there are any, otherwise the reserved length of an
+RMB or a forward ORG, which is zero filled.
+*/
+int lwasm_section_bytes(line_t *l)
+{
+	if (l -> outputl > 0)
+		return l -> outputl;
+	if (l -> outputl == 0 || l -> outputl == -1)
+		return l -> len;
+	return 0;
+}
+
+/*
+The offset of a line within its section, with the section base collapsed
+to zero the way the object writer, the listing, and the relocation offsets
+see it. Returns -1 when the address does not reduce to a non-negative
+constant, which happens when an ORG inside a section names an imported
+symbol or a different section, or moves to a negative offset so that an
+RMB can define symbols as negative offsets from a pointer.
+*/
+int lwasm_section_offset(asmstate_t *as, line_t *l, int *off)
+{
+	lw_expr_t te;
+
+	te = lw_expr_copy(l -> addr);
+	as -> exportcheck = 1;
+	as -> csect = l -> csect;
+	lwasm_reduce_expr(as, te);
+	as -> exportcheck = 0;
+	if (!lw_expr_istype(te, lw_expr_type_int) || lw_expr_intval(te) < 0)
+	{
+		lw_expr_destroy(te);
+		return -1;
+	}
+	*off = lw_expr_intval(te);
+	lw_expr_destroy(te);
+	return 0;
+}
+
+/*
+The object format holds section offsets and sizes in 16 bits. A section
+that grows past 64K used to wrap silently, producing an object whose
+symbols point into the wrong bytes. The size is counted the way the
+object writer emits it: each line lands at its own offset within the
+section, so a backward ORG overwrites rather than appends, and the size
+is the high-water mark. The error goes on the last line of the section.
+A line whose offset cannot be determined is an error on that line.
+*/
+void lwasm_check_section_sizes(asmstate_t *as)
+{
+	sectiontab_t *s;
+	line_t *l, *last;
+	long size;
+	int off, len;
+
+	for (s = as -> sections; s; s = s -> next)
+	{
+		size = 0;
+		last = NULL;
+		for (l = as -> line_head; l; l = l -> next)
+		{
+			if (l -> csect != s)
+				continue;
+			len = lwasm_section_bytes(l);
+			if (len > 0)
+			{
+				if (lwasm_section_offset(as, l, &off) < 0)
+				{
+					// only a line that emits bytes needs a position; an RMB
+					// under a negative ORG merely defines symbols at negative
+					// offsets from a pointer and contributes nothing
+					if (l -> outputl > 0)
+						lwasm_register_error(as, l, E_SECTION_ADDRESS);
+					continue;
+				}
+				if ((long)off + len > size)
+					size = (long)off + len;
+			}
+			if (l -> len > 0 || !last)
+				last = l;
+		}
+		if (size <= 0x10000 || !last)
+			continue;
+		lwasm_register_error2(as, last, E_SECTION_TOO_LARGE, "(%s is %ld bytes)", s -> name, size);
+	}
 }

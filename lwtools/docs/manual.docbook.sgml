@@ -791,6 +791,36 @@ character and cannot appear within the string.
 </listitem>
 </varlistentry>
 
+<varlistentry>
+<term>DTS</term>
+<listitem>
+<para>
+Include the date and time of assembly in the output as a 24 character text
+string in the form <literal>Tue Nov 14 22:13:20 2023</literal>. No terminator
+is included. Any operand is ignored.
+</para>
+<para>
+If the environment variable <envar>SOURCE_DATE_EPOCH</envar> is set to a
+non-negative integer number of seconds since 1970-01-01 00:00:00 UTC, that
+time is used instead of the current time and it is expressed in UTC rather
+than local time. This allows reproducible builds. If the variable is empty or
+is not a valid non-negative integer, it is ignored.
+</para>
+</listitem>
+</varlistentry>
+
+<varlistentry>
+<term>DTB</term>
+<listitem>
+<para>
+Include the date and time of assembly in the output as six bytes: the year
+minus 1900, the month (1 to 12), the day of the month, the hour (0 to 23), the
+minute, and the second. Any operand is ignored. <envar>SOURCE_DATE_EPOCH</envar>
+is honoured exactly as described for <literal>DTS</literal>.
+</para>
+</listitem>
+</varlistentry>
+
 <varlistentry><term>ZMB <parameter>expr</parameter></term>
 <listitem>
 <para>
@@ -1779,6 +1809,16 @@ instruction sets respectively. For more information, see
 </listitem>
 </varlistentry>
 
+<varlistentry>
+<term>6309emu</term>
+<listitem>
+<para>
+Treat source under this pragma as being in 6809 emulation mode on a 6309
+processor. This primarily affects cycle counts shown when using cycle
+counting. It has no effect unless 6309 mode is enabled.
+</para>
+</listitem>
+</varlistentry>
 
 <varlistentry>
 <term>index0tonone</term>

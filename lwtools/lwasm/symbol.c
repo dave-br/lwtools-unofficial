@@ -188,7 +188,7 @@ struct symtabe *register_symbol(asmstate_t *as, line_t *cl, char *sym, lw_expr_t
 	{
 		nse -> flags |= symbol_flag_nocase;
 	}
-	if (!cl && (as -> pragmas & PRAGMA_SYMBOLNOCASE))
+	if (!cl && LW_BITVECTOR_ISSET(as -> pragmas, PRAGMA_SYMBOLNOCASE))
 	{
 		nse -> flags |= symbol_flag_nocase;
 	}
@@ -261,7 +261,7 @@ struct symtabe * lookup_symbol(asmstate_t *as, line_t *cl, char *sym)
 	
 	if (cl && !CURPRAGMA(cl, PRAGMA_DOLLARNOTLOCAL) && strchr(sym, '$'))
 		local = 1;
-	if (!cl && !(as -> pragmas & PRAGMA_DOLLARNOTLOCAL) && strchr(sym, '$'))
+	if (!cl && !LW_BITVECTOR_ISSET(as -> pragmas, PRAGMA_DOLLARNOTLOCAL) && strchr(sym, '$'))
 		local = 1;
 	
 	// cannot look up local symbol in global context!!!!!

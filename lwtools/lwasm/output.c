@@ -739,6 +739,68 @@ void write_code_obj_sbadd(sectiontab_t *s, unsigned char b)
 	s -> oblen += 1;
 }
 
+/*
+Place len bytes at offset off within the section's byte stream, growing
+the stream (zero filled) as needed. A NULL source only reserves the space:
+an RMB or a forward ORG raises the high-water mark without disturbing any
+bytes already placed there by an earlier line.
+*/
+void write_code_obj_sbplace(sectiontab_t *s, int off, unsigned char *bytes, int len)
+{
+	int end = off + len;
+
+	if (end > s -> obsize)
+	{
+		int nsize = (end + 127) & ~127;
+		s -> obytes = lw_realloc(s -> obytes, nsize);
+		memset(s -> obytes + s -> obsize, 0, nsize - s -> obsize);
+		s -> obsize = nsize;
+	}
+	if (bytes)
+		memcpy(s -> obytes + off, bytes, len);
+	if (end > s -> oblen)
+		s -> oblen = end;
+}
+
+
+/*
+Line l is about to overwrite bytes [off, off + len) of section s. Any
+relocation that patches bytes in that range and belongs to a line already
+placed is now stale, so it is removed (its expression is destroyed and
+set to NULL, which the writer below treats as "nothing to output").
+Relocations of lines not yet placed are kept: those lines will overwrite
+this one in turn.
+*/
+void write_code_obj_dropreloc(asmstate_t *as, sectiontab_t *s, line_t *l, int off, int len)
+{
+	reloctab_t *re;
+	lw_expr_t te;
+	int reoff;
+	
+	for (re = s -> reloctab; re; re = re -> next)
+	{
+		if (re -> expr == NULL || re -> line == l || re -> line == NULL || !(re -> line -> placed))
+			continue;
+		te = lw_expr_copy(re -> offset);
+		as -> exportcheck = 1;
+		as -> csect = s;
+		lwasm_reduce_expr(as, te);
+		as -> exportcheck = 0;
+		if (!lw_expr_istype(te, lw_expr_type_int))
+		{
+			lw_expr_destroy(te);
+			continue;
+		}
+		reoff = lw_expr_intval(te);
+		lw_expr_destroy(te);
+		if (reoff < off + len && reoff + re -> size > off)
+		{
+			debug_message(as, 100, "Dropping relocation at %d overwritten by %s:%d", reoff, re -> line -> linespec, re -> line -> lineno);
+			lw_expr_destroy(re -> expr);
+			re -> expr = NULL;
+		}
+	}
+}
 
 int write_code_obj_expraux(lw_expr_t e, void *of)
 {
@@ -945,7 +1007,6 @@ void write_code_obj(asmstate_t *as, FILE *of)
 	reloctab_t *re;
 	exportlist_t *ex;
 
-	int i;
 	unsigned char buf[16];
 
 	// output the magic number and file header
@@ -973,18 +1034,33 @@ void write_code_obj(asmstate_t *as, FILE *of)
 	// as continuations of previous sections so we would need to collect
 	// them together anyway.
 	
+	// NOTE: each line is placed at its own offset within the section rather
+	// than appended, so an ORG that moves backward inside a section (as the
+	// Motorola structured macros do to backpatch a branch) overwrites the
+	// bytes it revisits instead of adding to the section. The offset is the
+	// line address with the section base collapsed to zero, which is how the
+	// relocation offsets (l -> addr + ol) are already computed, so the two
+	// stay consistent. lwasm_check_section_sizes has already reported any
+	// line whose offset does not resolve, so such a line is simply skipped.
+	// A relocation belonging to an earlier line whose bytes get overwritten
+	// is dropped: otherwise the linker would apply it after the patch and
+	// the patched bytes would be lost.
+	
 	for (l = as -> line_head; l; l = l -> next)
 	{
-		if (l -> csect)
-		{
-			// we're in a section - need to output some bytes
-			if (l -> outputl > 0)
-				for (i = 0; i < l -> outputl; i++)
-					write_code_obj_sbadd(l -> csect, l -> output[i]);
-			else if (l -> outputl == 0 || l -> outputl == -1)
-				for (i = 0; i < l -> len; i++)
-					write_code_obj_sbadd(l -> csect, 0);
-		}
+		int off, len;
+		
+		if (!(l -> csect))
+			continue;
+		len = lwasm_section_bytes(l);
+		if (len <= 0)
+			continue;
+		if (lwasm_section_offset(as, l, &off) < 0)
+			continue;
+		if (l -> outputl > 0 && off < l -> csect -> oblen)
+			write_code_obj_dropreloc(as, l -> csect, l, off, len);
+		write_code_obj_sbplace(l -> csect, off, l -> outputl > 0 ? l -> output : NULL, len);
+		l -> placed = 1;
 	}
 	
 	// run through the sections

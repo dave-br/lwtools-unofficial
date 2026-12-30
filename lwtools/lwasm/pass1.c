@@ -120,7 +120,7 @@ void do_pass1(asmstate_t *as)
 		cl -> as = as;
 		cl -> inmod = as -> inmod;
 		cl -> csect = as -> csect;
-		cl -> pragmas = as -> pragmas;
+		LW_BITVECTOR_ASSIGN(cl -> pragmas, as -> pragmas, PRAGMA__NUM);
 		cl -> context = as -> context;
 		cl -> hasoperand = 1;			// default: assume operand present; cleared by inherent insns
 		cl -> ltext = lw_strdup(line);
@@ -334,7 +334,7 @@ void do_pass1(asmstate_t *as)
 			if (as -> skipcond && !(instab[opnum].flags & lwasm_insn_cond))
 				goto linedone;
         	
-			if (!nomacro && (as->pragmas & PRAGMA_SHADOW))
+			if (!nomacro && LW_BITVECTOR_ISSET(as->pragmas, PRAGMA_SHADOW))
         	{
         		// check for macros even if they shadow real operations
         		// NOTE: "ENDM" cannot be shadowed

@@ -66,6 +66,9 @@ LDFLAGS += -Llwlib -llw -lmame_srcdbg_static -lstdc++
 # -O2 which seems okay for now. Ideally identifying what breaks at
 # -O3 is indicated, but so far, identifying the specific source of
 # the breakage has been problematic.
+#CFLAGS ?= -O2 -Wno-char-subscripts -Wno-format-truncation
+# Clang/LLVM hasn't heard of this option, so complains about it. It
+# also doesn't whine about using snprintf().
 CFLAGS ?= -O2 -Wall -Wno-char-subscripts
 
 

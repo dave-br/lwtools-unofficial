@@ -152,6 +152,9 @@ int expand_macro(asmstate_t *as, line_t *l, char **p, char *opc)
 
 	char **args = NULL;		// macro arguments
 	int nargs = 0;			// number of arguments
+	char *argused = NULL;	// which of them the body referred to
+	int allused = 0;		// set if \* or \# took them all
+	int anyref = 0;			// set if the body refers to any argument at all
 
 	char *p2, *p3;
 	
@@ -235,6 +238,11 @@ int expand_macro(asmstate_t *as, line_t *l, char **p, char *opc)
 	// and push it into the front of the input stack
 	bloc = blen = 0;
 	linebuff = NULL;
+	if (nargs)
+	{
+		argused = lw_alloc(nargs);
+		memset(argused, 0, nargs);
+	}
 
 	if (m -> flags & macro_noexpand)
 	{
@@ -254,6 +262,7 @@ int expand_macro(asmstate_t *as, line_t *l, char **p, char *opc)
 			{
 				int n;
 				/* all arguments */
+				allused = 1;
 				for (n = 0; n < nargs; n++)
 				{
 					for (p3 = args[n]; *p3; p3++)
@@ -270,6 +279,7 @@ int expand_macro(asmstate_t *as, line_t *l, char **p, char *opc)
 			else if (*p2 == '\\' && p2[1] == '#')
 			{
 				char ctcbuf[25];
+				allused = 1;
 				snprintf(ctcbuf, 25, "%d", nargs);
 				for (p3 = ctcbuf; *p3; p3++)
 					macro_add_to_buff(&linebuff, &bloc, &blen, *p3);
@@ -283,10 +293,15 @@ int expand_macro(asmstate_t *as, line_t *l, char **p, char *opc)
 				
 				p2 += 2;
 				n = *p2 - '0';
+				if (n >= 1)
+					anyref = 1;
 				if (n == 0)
 					clen = strlen(m -> name);
 				else if (n >= 1 && n <= nargs)
+				{
 					clen = strlen(args[n - 1]);
+					argused[n - 1] = 1;
+				}
 				snprintf(numbuf, 10, "%d", clen);
 				for (p3 = numbuf; *p3; p3++)
 					macro_add_to_buff(&linebuff, &bloc, &blen, *p3);
@@ -304,8 +319,11 @@ int expand_macro(asmstate_t *as, line_t *l, char **p, char *opc)
 						macro_add_to_buff(&linebuff, &bloc, &blen, *p3);
 					continue;
 				}
+				if (n >= 1)
+					anyref = 1;
 				if (n < 1 || n > nargs)
 					continue;
+				argused[n - 1] = 1;
 				for (p3 = args[n - 1]; *p3; p3++)
 					macro_add_to_buff(&linebuff, &bloc, &blen, *p3);
 				continue;
@@ -335,12 +353,17 @@ int expand_macro(asmstate_t *as, line_t *l, char **p, char *opc)
 				if (*p2 != '}')
 					p2--;
 				 
+				if (n >= 1)
+					anyref = 1;
 				if (n == 0)
 					p3 = m -> name;
 				else if (n < 1 || n > nargs)
 					p3 = "";
 				else
+				{
 					p3 = args[n - 1];
+					argused[n - 1] = 1;
+				}
 
 				if (dolen)
 				{
@@ -379,11 +402,36 @@ int expand_macro(asmstate_t *as, line_t *l, char **p, char *opc)
 	}
 	macro_add_to_buff(&linebuff, &bloc, &blen, 0);
 	
+	// An argument the body never referred to is almost always an
+	// unparenthesised comma in an indexed operand -- "SBCD 6,Y" hands
+	// the macro "6" and "Y" where "SBCD (6,Y)" hands it "6,Y" -- and
+	// the result assembles without complaint as something else
+	// entirely.  Say so.
+	//
+	// Only for a macro that takes arguments, though.  One that refers
+	// to none is invoked with a comment in the operand field all the
+	// time -- "ENDIF END OF LOOP" -- and that is not a mistake.
+	if (!allused && anyref && argused)
+	{
+		int n;
+		for (n = 0; n < nargs; n++)
+		{
+			if (!argused[n])
+			{
+				lwasm_register_error2(as, l, W_MACRO_ARG_UNUSED,
+					"%s does not use argument %d (%s); if the operand contains a comma, parenthesise it",
+					m -> name, n + 1, args[n]);
+				break;
+			}
+		}
+	}
+
 	// push the macro into the front of the stream
 	input_openstring(as, opc, linebuff);
 	lw_free(linebuff);
 
 	// clean up
+	lw_free(argused);
 	if (args)
 	{
 		while (nargs)
